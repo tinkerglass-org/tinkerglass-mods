@@ -18,11 +18,13 @@ tag a release, then submit it here.
    checks pass, an AI-assisted review runs on the source at the built commit (the [mod-review skill](.github/skills/mod-review/SKILL.md): malicious
    behaviour, anything that could brick the goggles). It is advisory; maintainers read the code
    and discuss findings in the issue.
-3. **Attest:** if the review passes, a maintainer (maintain or admin permission) comments `/attest`.
-   The `mod-attest` workflow checks the release again, requires it to be the one the checks comment
-   showed, and signs a vouch statement for each archive with `tg mod attest` through Sigstore, as the
+3. **Attest:** if the review passes, a maintainer (maintain or admin permission) comments
+   `/attest <sha256>...`, naming the SHA-256 of every archive they reviewed (shown in the checks
+   comment; the AI review comment ends with the full command for the archives it read).
+   The `mod-attest` workflow checks the release again, requires its archives to be exactly those,
+   and signs a vouch statement for each with `tg mod attest` through Sigstore, as the
    workflow itself (the certificate names this repository's `mod-attest.yml` on `main`, which
-   tinkerglass lists in `trusted_maintainers`). `/attest dry-run` does everything but the signing.
+   tinkerglass lists in `trusted_maintainers`). `/attest dry-run <sha256>...` does everything but the signing.
    The issue is labelled `review:attested` and closed as completed. Changed code is a new version
    and needs a new review.
 
@@ -35,8 +37,8 @@ when it accepts a command and 👎 when the commenter may not use it.
 |---|---|---|
 | `/recheck` | the issue's author, or a maintainer | run the pre-checks again, for example after the release changed |
 | `/ai-review` | maintainers | run the AI-assisted review; needs passing checks |
-| `/attest` | maintainers | sign a vouch statement for each archive; closes the issue as completed |
-| `/attest dry-run` | maintainers | everything `/attest` does except signing and closing |
+| `/attest <sha256>...` | maintainers | sign a vouch statement for each reviewed archive; closes the issue as completed |
+| `/attest dry-run <sha256>...` | maintainers | everything `/attest` does except signing and closing |
 
 Maintainers are people with maintain or admin permission on this repository, which includes the
 organization's owners.
@@ -59,8 +61,8 @@ source at the commit the provenance names. `report` validates and escapes the re
 one checks comment and one AI comment and sets the labels. Run it by hand with
 `gh workflow run mod-review.yml -f issue=<number> -f ai=false`.
 
-**mod-attest.yml** checks the release again and signs only archives whose SHA-256 the latest checks
-comment showed, so a release that changed after a maintainer read the checks is never attested
+**mod-attest.yml** checks the release again and signs only if its archives have exactly the SHA-256
+digests named in the command, so neither an edited release link nor a replaced asset is attested
 unseen. It signs as the workflow through Sigstore (`id-token: write`); the certificate names this
 repository, `mod-attest.yml` and `main`. tinkerglass trusts those bundles because this repository
 is in `trusted_maintainers`, so keep `main` protected. The result is the attestation comment with the
@@ -72,7 +74,8 @@ Rekor log index, the `review:attested` label, and the closed issue.
 | `review:ai-approve`, `review:ai-changes`, `review:ai-reject` | mod-review | verdict of the AI review; removed when the checks run again |
 | `review:attested` | mod-attest | a maintainer attested the release |
 
-Setup: the secret `COPILOT_GITHUB_TOKEN` (a fine-grained personal access token with the "Copilot
+Setup: `main` protected by a ruleset (pull request with approval, no force push or deletion); an
+environment `attest`, restricted to `main`, holding the secret `TG_PROXY_ADMIN_KEY`; the secret `COPILOT_GITHUB_TOKEN` (a fine-grained personal access token with the "Copilot
 Requests" permission) for the AI review, the secret `TG_PROXY_ADMIN_KEY` (Ed25519 private key PEM whose
 public half is the mod proxy's `adminPublicKey`) to upload attestations to the proxy, and the `review:*` labels (from the organization's
 `labels.yml`). Both workflows pin the tinkerglass revision they use in `TINKERGLASS_REF`.
