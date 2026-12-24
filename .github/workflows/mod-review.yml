@@ -97,6 +97,7 @@ jobs:
       number: ${{ steps.issue.outputs.number }}
       ok: ${{ steps.review.outputs.ok }}
       source: ${{ steps.source.outputs.available }}
+      digests: ${{ steps.review.outputs.digests }}
     steps:
       - name: Read the issue
         id: issue
@@ -157,9 +158,12 @@ jobs:
             set -e
           fi
           echo "ok=$([ "$rc" -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ "$rc" -ne 0 ] || echo "digests=$(jq -r '[.archives[].sha256] | unique | join(" ")' "$dir/checks.json")" >> "$GITHUB_OUTPUT"
 
-          # Earlier versions of the same mod (Mod Owner and Mod Repo fields) in this repository's issues:
-          # approved = closed as completed. Shown as one more row of the table.
+          # Earlier versions of the same mod in this repository's issues: approved = closed as completed.
+          # The release is the one the attestation comment names, as the issue can be edited; issues without
+          # that comment (approved by hand) go by their Mod Owner, Mod Repo and Mod Version fields.
+          # Shown as one more row of the table.
           if [ -s "$dir/checks.md" ] && [ -s "$dir/checks.json" ]; then
             source=$(jq -r '.source' "$dir/checks.json"); tag=$(jq -r '.tag' "$dir/checks.json")
             owner=$(cut -d/ -f4 <<<"$source"); repo=$(cut -d/ -f5 <<<"$source")
@@ -167,13 +171,25 @@ jobs:
             # the issue search by field value lags behind and misses issues, so read the fields of every review issue
             hits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&type=Mod%20Review&per_page=100" \
               --jq '.[] | select(.pull_request == null) | [.number, .state, (.state_reason // "")] | @tsv') || failed=true
+            # without the records, edited issues could be credited: look up nothing
+            records=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- mod-review:attest -->")))
+                | (.issue_url | split("/") | last) as $number
+                | .body | capture("\\*\\*Attested\\*\\* by @[A-Za-z0-9-]+ for https://github\\.com/(?<owner>[A-Za-z0-9._-]+)/(?<repo>[A-Za-z0-9._-]+)@(?<tag>[A-Za-z0-9._+-]+)\\. ")
+                | [$number, (.owner | ascii_downcase), (.repo | ascii_downcase), .tag] | @tsv') || { failed=true; hits=; }
             while IFS=$'\t' read -r number state reason; do
               [ -n "${number:-}" ] && [ "$number" != "$NUMBER" ] || continue
-              fields=$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/issue-field-values" \
-                --jq '[.[] | {(.issue_field_name): .value}] | add // {}') || { failed=true; continue; }
-              [ "$(jq -r '(."Mod Owner" // "") | ascii_downcase' <<<"$fields")" = "$owner" ] &&
-                [ "$(jq -r '(."Mod Repo" // "") | ascii_downcase' <<<"$fields")" = "$repo" ] || continue
-              other=$(jq -r '."Mod Version" // ""' <<<"$fields")
+              record=$(awk -v n="$number" '$1 == n' <<<"$records")
+              if [ -n "$record" ]; then
+                IFS=$'\t' read -r _ other_owner other_repo other <<<"$record"
+              else
+                fields=$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/issue-field-values" \
+                  --jq '[.[] | {(.issue_field_name): .value}] | add // {}') || { failed=true; continue; }
+                other_owner=$(jq -r '(."Mod Owner" // "") | ascii_downcase' <<<"$fields")
+                other_repo=$(jq -r '(."Mod Repo" // "") | ascii_downcase' <<<"$fields")
+                other=$(jq -r '."Mod Version" // ""' <<<"$fields")
+              fi
+              [ "$other_owner" = "$owner" ] && [ "$other_repo" = "$repo" ] || continue
               [[ $other =~ ^[A-Za-z0-9._+-]+$ ]] && [ "$other" != "$tag" ] || continue
               [ "$(printf '%s\n%s\n' "$other" "$tag" | sort -V | head -n1)" = "$other" ] || continue
               if [ "$state" = closed ] && [ "$reason" = completed ]; then approved+=("$other in #$number")
@@ -213,6 +229,7 @@ jobs:
             echo '_If the release changes, edit the issue or comment `/recheck` (issue author or maintainer) to check again._'
             if [ "$rc" -eq 0 ]; then
               echo '_A maintainer (maintain or admin permission) can comment `/ai-review` to request an AI-assisted review of the source. It is advisory; only maintainers can request it._'
+              echo '_To attest, a maintainer comments `/attest <sha256>...` with the SHA-256 of every archive they reviewed._'
             fi
           } > "$comment/checks.md"
           echo "$rc" > "$comment/ok"
@@ -306,6 +323,7 @@ jobs:
         if: always()
         env:
           OUTCOME: ${{ steps.agent.outcome }}
+          DIGESTS: ${{ needs.checks.outputs.digests }}
           REQUESTER: ${{ needs.authorize.outputs.requester }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -318,6 +336,8 @@ jobs:
             node "$RUNNER_TEMP/agent/.github/skills/mod-review/scripts/report.mjs" render "$RUNNER_TEMP/agent/review.json" > "$out/ai.md"
             jq -r .verdict "$RUNNER_TEMP/agent/review.json" > "$out/verdict"
             printf '\n_Requested by `%s`. Reviewed the release built from commit `%s`. [Workflow run](%s)._\n' "$REQUESTER" "$commit" "$RUN_URL" >> "$out/ai.md"
+            # from the checks job, not from checks.json, which the agent can write
+            printf '\nTo attest these archives after reading the code: `/attest %s`\n' "$DIGESTS" >> "$out/ai.md"
           else
             printf '%s\n' '<!-- mod-review:ai -->' '## AI-assisted review (advisory)' '' \
               "The AI review failed or produced an invalid result: see the [workflow run]($RUN_URL)." > "$out/ai.md"
