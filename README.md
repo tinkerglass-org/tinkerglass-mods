@@ -36,6 +36,7 @@ when it accepts a command and 👎 when the commenter may not use it.
 | Command | Who | What |
 |---|---|---|
 | `/recheck` | the issue's author, or a maintainer | run the pre-checks again, for example after the release changed |
+| `/ready` | the mod repo's owner, or a maintainer | confirm hardware testing on a `mod-watch` issue (`review:waiting-author` → `review:ready`) |
 | `/ai-review` | maintainers | run the AI-assisted review; needs passing checks |
 | `/attest <sha256>...` | maintainers | sign a vouch statement for each reviewed archive; closes the issue as completed |
 | `/attest dry-run <sha256>...` | maintainers | everything `/attest` does except signing and closing |
@@ -50,6 +51,8 @@ organization's owners.
 | [mod-review-fields.yml](.github/workflows/mod-review-fields.yml) | issue opened or edited | sets the Mod Owner, Mod Repo and Mod Version issue fields from the release link |
 | [mod-review.yml](.github/workflows/mod-review.yml) | issue opened or edited; `/recheck`, `/ai-review`; manual | pre-checks with `tg mod review`, the AI review, the comments and `review:*` labels |
 | [mod-attest.yml](.github/workflows/mod-attest.yml) | `/attest` | signs the vouch statements and records the result |
+| [mod-watch.yml](.github/workflows/mod-watch.yml) | `repository_dispatch` (`mod-release`); manual | validates approved external repo notifications (e.g. from `tg mod proxy`), opens `review:waiting-author` `Mod Review` issues, and supersedes older open ones |
+| [mod-ready.yml](.github/workflows/mod-ready.yml) | `/ready` comment; checklist edit | verifies repo owner or maintainer and transitions `review:waiting-author` → `review:ready` |
 
 **mod-review.yml** has three jobs. `authorize` decides whether the commenter may run the command.
 `checks` runs `tg mod review` and posts the checks comment: topic, release, archives, size,
@@ -69,9 +72,43 @@ repository, `mod-attest.yml` and `main`. tinkerglass trusts those bundles becaus
 is in `trusted_maintainers`, so keep `main` protected. The result is the attestation comment with the
 Rekor log index, the `review:attested` label, and the closed issue.
 
+**mod-watch.yml** is triggered by `repository_dispatch` (`event_type: "mod-release"`) — for example
+from `tg mod proxy` — or manually via `workflow_dispatch`. Expected dispatch payload:
+
+```json
+{
+  "event_type": "mod-release",
+  "client_payload": {
+    "repo": "owner/tinkerglass-mod-example",
+    "tag": "v1.2.3"
+  }
+}
+```
+
+`client_payload.repo` is required for `repository_dispatch`; `client_payload.tag` is optional
+(when omitted, the newest stable release is checked). The script strictly validates `repo`/`tag`
+and processes **only** external repositories that already have a `Mod Review` issue closed as
+`completed` (unapproved or `tinkerglass-org` repos are skipped with zero upstream release requests).
+ETag/`If-None-Match` caching keeps repeat lookups cheap (`304 Not Modified`). When a newer stable
+release has no open issue at or above that tag and no prior review issue for that tag, it runs
+`tg mod review`, verifies AArch64 ELF `DT_NEEDED`/`DT_TEXTREL`, compares SDK and declared surface
+metadata with the previous approved release, and opens a `Mod Review` issue with the
+`<!-- mod-review:checks -->` comment, issue fields, a hardware-test checklist, and the
+`review:waiting-author` label. Only after the new issue is created, any strictly older open
+`Mod Review` issues for the same repository are commented (`Superseded by #<new> (v<ver>).`) and
+closed as `not_planned`.
+
+**mod-ready.yml** listens for `/ready` comments (or ticking the checklist box by a collaborator) on
+open `review:waiting-author` `Mod Review` issues. It allows only the mod repository's owner or a
+maintainer (`admin`/`maintain`) to clear `review:waiting-author` and apply `review:ready` (plus
+`review:checks-passed` when pre-checks passed). Neither workflow ever runs `/ai-review`, approves,
+or attests releases — a maintainer still reviews the diff and comments `/attest`.
+
 | Label | Set by | Meaning |
 |---|---|---|
-| `review:checks-passed`, `review:checks-failed` | mod-review | result of the pre-checks |
+| `review:waiting-author` | mod-watch | automated update awaiting author hardware-test confirmation (`/ready` or checklist) |
+| `review:ready` | mod-ready | author or maintainer confirmed hardware testing; ready for review |
+| `review:checks-passed`, `review:checks-failed` | mod-review, mod-ready | result of the pre-checks |
 | `review:ai-approve`, `review:ai-changes`, `review:ai-reject` | mod-review | verdict of the AI review; removed when the checks run again |
 | `review:attested` | mod-attest | a maintainer attested the release |
 
