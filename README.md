@@ -54,7 +54,8 @@ organization's owners.
 **mod-review.yml** has three jobs. `authorize` decides whether the commenter may run the command.
 `checks` runs `tg mod review` and posts the checks comment: topic, release, archives, size,
 contents, build provenance, and whether earlier versions of the mod were approved (an earlier
-review issue for the same owner and repository, closed as completed). `ai` runs only on
+review issue for the same owner and repository, closed as completed; the release is the one its
+attestation comment names, or else its issue fields). `ai` runs only on
 `/ai-review` and with passing checks: the Copilot CLI with the
 [mod-review skill](.github/skills/mod-review/SKILL.md), read-only and without a write token, on the
 source at the commit the provenance names. `report` validates and escapes the result, then updates
@@ -75,9 +76,11 @@ Rekor log index, the `review:attested` label, and the closed issue.
 | `review:attested` | mod-attest | a maintainer attested the release |
 
 Setup: `main` protected by a ruleset (pull request with approval, no force push or deletion); an
-environment `attest`, restricted to `main`, holding the secret `TG_PROXY_ADMIN_KEY`; the secret `COPILOT_GITHUB_TOKEN` (a fine-grained personal access token with the "Copilot
-Requests" permission) for the AI review, the secret `TG_PROXY_ADMIN_KEY` (Ed25519 private key PEM whose
-public half is the mod proxy's `adminPublicKey`) to upload attestations to the proxy, and the `review:*` labels (from the organization's
+environment `attest`, restricted to `main`, with required reviewers, holding the secret
+`TG_PROXY_ADMIN_KEY` (Ed25519 private key PEM whose public half is the mod proxy's `adminPublicKey`)
+to upload attestations to the proxy, with no repository or organization copy of it; the secret
+`COPILOT_GITHUB_TOKEN` (a fine-grained personal access token with the "Copilot Requests" permission)
+for the AI review; and the `review:*` labels (from the organization's
 `labels.yml`). Both workflows pin the tinkerglass revision they use in `TINKERGLASS_REF`.
 
 ## In the marketplace

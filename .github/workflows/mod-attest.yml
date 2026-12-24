@@ -85,6 +85,9 @@ jobs:
       - name: Read the issue
         id: issue
         run: |
+          # again: this job may have waited for approval long after `authorize`
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$REQUESTER/permission" --jq .permission)
+          case "$permission" in admin|maintain) ;; *) echo "::error::$REQUESTER is no longer a maintainer"; exit 1 ;; esac
           gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER" > "$RUNNER_TEMP/issue.json"
           [ "$(jq -r .state "$RUNNER_TEMP/issue.json")" = open ] || { echo "::error::#$NUMBER is closed"; exit 1; }
           body=$(jq -r '.body // ""' "$RUNNER_TEMP/issue.json" | tr -d '\r')
@@ -176,6 +179,11 @@ jobs:
           TAG: ${{ steps.review.outputs.tag }}
         run: |
           body="$RUNNER_TEMP/attest.md"
+          table() {
+            echo '| Mod | Version | SHA-256 | Rekor |'
+            echo '|---|---|---|---|'
+            cat "$RUNNER_TEMP/rows"
+          }
           {
             echo '<!-- mod-review:attest -->'
             echo '## Attestation'
@@ -184,13 +192,15 @@ jobs:
               if [ "$DRY" = true ]; then echo "**Dry run** by @$REQUESTER: nothing was signed."
               else echo "**Attested** by @$REQUESTER for $SOURCE@$TAG. The mod is now trusted by maintainers."; fi
               echo
-              echo '| Mod | Version | SHA-256 | Rekor |'
-              echo '|---|---|---|---|'
-              cat "$RUNNER_TEMP/rows"
+              table
               if [ "$DRY" != true ]; then
                 echo
                 echo "Signed by this repository's \`mod-attest.yml\` on \`main\` ([run]($RUN_URL)); the proxy has the bundle."
               fi
+            elif [ "$DRY" != true ] && [ -s "$RUNNER_TEMP/rows" ]; then
+              echo "**Incomplete.** Only these archives of $SOURCE@$TAG were attested; see the [workflow run]($RUN_URL)."
+              echo
+              table
             else
               echo "**Not attested.** See the [workflow run]($RUN_URL)."
             fi
