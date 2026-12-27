@@ -73,6 +73,8 @@ unseen. It signs as the workflow through Sigstore (`id-token: write`); the certi
 repository, `mod-attest.yml` and `main`. tinkerglass trusts those bundles because this repository
 is in `trusted_maintainers`, so keep `main` protected. The result is the attestation comment with the
 Rekor log index, the `review:attested` label, and the closed issue.
+If attestation fails, inspect the workflow log; a signature or upload may already exist even when
+the workflow did not complete.
 
 | Label | Set by | Meaning |
 |---|---|---|

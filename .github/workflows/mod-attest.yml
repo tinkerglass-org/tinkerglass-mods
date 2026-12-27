@@ -163,7 +163,18 @@ jobs:
             token=$(curl -sS --fail -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
               "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sigstore" | jq -r .value)
             echo "::add-mask::$token"
-            result=$(SIGSTORE_ID_TOKEN="$token" node bin/tg.js mod attest "$SOURCE" --id="$mod" --tag="$TAG" --sha256="$sha" --key="$key" --json)
+            if result=$(SIGSTORE_ID_TOKEN="$token" node bin/tg.js mod attest "$SOURCE" --id="$mod" --tag="$TAG" --sha256="$sha" --key="$key" --json); then
+              :
+            else
+              rc=$?
+              echo "::error::tg mod attest failed for $mod $version (exit $rc)"
+              if jq -e 'type == "object" and (.error | type == "string")' <<<"$result" > /dev/null 2>&1; then
+                jq -c '{ok: false, error: .error[:2000]}' <<<"$result"
+              else
+                echo "tg mod attest returned no JSON error"
+              fi
+              exit "$rc"
+            fi
             [ "$(jq -r .uploaded <<<"$result")" = true ] || { echo "::error::$mod $version was signed but not uploaded to the mod proxy"; exit 1; }
             index=$(jq -r '.bundle.verificationMaterial.tlogEntries[0].logIndex' <<<"$result")
             identity=$(jq -r .identity <<<"$result")
@@ -202,7 +213,7 @@ jobs:
               echo
               table
             else
-              echo "**Not attested.** See the [workflow run]($RUN_URL)."
+              echo "**Attestation did not complete.** A signature or upload may already exist. See the [workflow run]($RUN_URL)."
             fi
           } > "$body"
           api="repos/$GITHUB_REPOSITORY/issues/$NUMBER"
