@@ -86,7 +86,8 @@ environment `attest`, restricted to `main`, with required reviewers, holding the
 to upload attestations to the proxy, with no repository or organization copy of it; the secret
 `COPILOT_GITHUB_TOKEN` (a fine-grained personal access token with the "Copilot Requests" permission)
 for the AI review; and the `review:*` labels (from the organization's
-`labels.yml`). Both workflows pin the tinkerglass revision they use in `TINKERGLASS_REF`.
+`labels.yml`). Both workflows use tinkerglass `main`; each review uses the same resolved commit for
+its checks and AI rules.
 
 ## In the marketplace
 

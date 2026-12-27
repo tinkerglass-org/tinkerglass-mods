@@ -36,8 +36,8 @@ concurrency:
   group: mod-review-${{ github.event.issue.number || inputs.issue }}-${{ github.event_name == 'issue_comment' && format('comment-{0}', github.event.comment.user.login) || 'main' }}
   cancel-in-progress: ${{ github.event_name != 'issue_comment' }}
 env:
-  # tinkerglass revision: provides `tg mod review` and is what the AI review reads for the rules
-  TINKERGLASS_REF: 965db8e0f1bdfcf77db052e134f747b8fa7cbd3c
+  # tinkerglass branch: provides `tg mod review` and the AI review rules
+  TINKERGLASS_REF: main
   COPILOT_VERSION: 1.0.129
 jobs:
   authorize:
@@ -99,6 +99,7 @@ jobs:
       source: ${{ steps.source.outputs.available }}
       commit: ${{ steps.source.outputs.commit }}
       digests: ${{ steps.review.outputs.digests }}
+      platform_ref: ${{ steps.platform.outputs.ref }}
     steps:
       - name: Read the issue
         id: issue
@@ -127,6 +128,9 @@ jobs:
           ref: ${{ env.TINKERGLASS_REF }}
           path: platform
           persist-credentials: false
+      - name: Record the platform revision
+        id: platform
+        run: echo "ref=$(git -C platform rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.23.0
@@ -295,13 +299,16 @@ jobs:
         with:
           node-version: 24
       - name: Prepare the reviewer
+        env:
+          PLATFORM_REF: ${{ needs.checks.outputs.platform_ref }}
         run: |
           review="$RUNNER_TEMP/review"
           find "$review" -type l -delete
           # the rules the skill reads, from the revision the checks used
+          [[ $PLATFORM_REF =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid platform revision"; exit 1; }
           git init -q "$review/platform"
           git -C "$review/platform" remote add origin https://github.com/tinkerglass-org/tinkerglass.git
-          git -C "$review/platform" fetch -q --depth=1 origin "$TINKERGLASS_REF"
+          git -C "$review/platform" fetch -q --depth=1 origin "$PLATFORM_REF"
           git -C "$review/platform" checkout -q FETCH_HEAD -- AGENTS.md docs contract
           rm -rf "$review/platform/.git"
           # the agent works in a directory of its own, so nothing the mod ships is read as instructions or skills

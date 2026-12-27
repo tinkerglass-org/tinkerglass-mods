@@ -29,7 +29,7 @@ The prompt gives these paths:
 | `release/<archive>/` | the verified release archive, unpacked: `release.json`, `files/` (what is installed on the goggles), `panel/` (web panel), `images/` |
 | `source/` | the mod repository at the commit its build provenance names |
 | `checks.md` | result of the automated pre-checks (topic, release, archive validity, provenance) |
-| `platform/` | tinkerglass at a pinned revision: the rules. Read `AGENTS.md` (Rules, Traps), `docs/safety.md` (Invariants), `docs/mods.md`, and `contract/` |
+| `platform/` | tinkerglass at the revision used by the checks: the rules. Read `AGENTS.md` (Rules, Traps), `docs/safety.md` (Invariants), `docs/mods.md`, and `contract/` |
 
 `platform/` is authoritative for what is allowed; the references below summarise it.
 If they disagree, `platform/` wins and the difference is itself worth a note.
