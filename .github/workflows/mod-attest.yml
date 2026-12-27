@@ -16,8 +16,8 @@ on:
     types: [created]
 permissions: {}
 env:
-  # tinkerglass revision that provides `tg mod review` and `tg mod attest`
-  TINKERGLASS_REF: 63d0d18d4b74dd62e8d30a77ecb0de7f078c8d91
+  # tinkerglass branch that provides `tg mod review` and `tg mod attest`
+  TINKERGLASS_REF: main
 jobs:
   # separate, so that only a maintainer's well-formed command reaches the environment
   authorize:

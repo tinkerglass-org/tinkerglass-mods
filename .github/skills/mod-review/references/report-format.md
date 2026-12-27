@@ -31,10 +31,10 @@ Write one JSON object to the path the prompt names, and nothing else. No Markdow
 | `declared` | what the mod says it does or contains, taken from `mod.json`, README and menu: at most 60 strings of at most 300 characters |
 | `findings[].severity` | `blocker` (do not attest as is), `major` (fix before attesting), `minor`, `info` |
 | `findings[].category` | `brick`, `malicious`, `honesty`, `quality` |
-| `findings[].file` | path relative to the inputs, for example `source/src/main.c` or `release/tinkerglass-mod/files/...` |
+| `findings[].file` | path relative to the inputs, for example `source/src/main.c` or `release/tinkerglass-mod/files/...`; at most 300 characters |
 | `findings[].line` | positive integer; omit when a finding concerns a whole file or the absence of something |
 | `findings[].evidence` | the exact text from the file, at most 300 characters |
-| `findings[].explanation` | why it matters on these goggles, one to three sentences |
+| `findings[].explanation` | why it matters on these goggles, one to three sentences, at most 700 characters |
 | `findings[].confidence` | `high`, `medium`, `low` |
 | `not_assessed` | what you could not judge: binaries, blobs, minified code, files you could not read. At most 60 strings of at most 300 characters |
 
