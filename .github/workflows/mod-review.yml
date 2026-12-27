@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'issue_comment' }}
 env:
   # tinkerglass revision: provides `tg mod review` and is what the AI review reads for the rules
-  TINKERGLASS_REF: 63d0d18d4b74dd62e8d30a77ecb0de7f078c8d91
+  TINKERGLASS_REF: 965db8e0f1bdfcf77db052e134f747b8fa7cbd3c
   COPILOT_VERSION: 1.0.129
 jobs:
   authorize:
@@ -97,6 +97,7 @@ jobs:
       number: ${{ steps.issue.outputs.number }}
       ok: ${{ steps.review.outputs.ok }}
       source: ${{ steps.source.outputs.available }}
+      commit: ${{ steps.source.outputs.commit }}
       digests: ${{ steps.review.outputs.digests }}
     steps:
       - name: Read the issue
@@ -237,12 +238,14 @@ jobs:
       - name: Fetch the source at the commit that was built
         id: source
         if: steps.review.outputs.ok == 'true'
+        continue-on-error: true
         run: |
           dir="$RUNNER_TEMP/review"
           repo=$(jq -r '.source' "$dir/checks.json"); commit=$(jq -r '[.archives[].commit // empty] | unique | if length == 1 then .[0] else "" end' "$dir/checks.json")
           echo "available=false" >> "$GITHUB_OUTPUT"
           [[ $repo =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || exit 0
           [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "::warning::the provenance names no commit"; exit 0; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
           git init -q "$dir/source"
           cd "$dir/source"
           git remote add origin "$repo.git"
@@ -304,6 +307,9 @@ jobs:
           # the agent works in a directory of its own, so nothing the mod ships is read as instructions or skills
           mkdir -p "$RUNNER_TEMP/agent/.github"
           cp -r .github/skills "$RUNNER_TEMP/agent/.github/skills"
+          # Keep the executable validator outside the agent's allowed directories.
+          mkdir -p "$RUNNER_TEMP/trusted"
+          cp .github/skills/mod-review/scripts/report.mjs "$RUNNER_TEMP/trusted/report.mjs"
           npm install -g "@github/copilot@$COPILOT_VERSION"
       - name: Review
         id: agent
@@ -312,35 +318,41 @@ jobs:
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           REVIEW: ${{ runner.temp }}/review
-        run: |
-          copilot -p "Use the mod-review skill to review the mod release. Inputs: $REVIEW/release, $REVIEW/source, $REVIEW/checks.md, $REVIEW/platform. Write the result to $PWD/review.json." \
-            --silent --no-ask-user --no-custom-instructions --disable-builtin-mcps \
-            --available-tools='view,grep,glob,create,skill' \
-            --allow-tool='read' --allow-tool='write' \
-            --add-dir "$REVIEW"
-          node .github/skills/mod-review/scripts/report.mjs validate review.json
+          REPORT_VALIDATOR: ${{ runner.temp }}/trusted/report.mjs
+        run: bash .github/skills/mod-review/scripts/run-review.sh
       - name: Compose the comment
         if: always()
         env:
           OUTCOME: ${{ steps.agent.outcome }}
           DIGESTS: ${{ needs.checks.outputs.digests }}
           REQUESTER: ${{ needs.authorize.outputs.requester }}
+          COMMIT: ${{ needs.checks.outputs.commit }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           out="$RUNNER_TEMP/ai-comment"; mkdir -p "$out"
-          commit=$(jq -r '[.archives[].commit // empty] | unique | if length == 1 then .[0] else "" end' "$RUNNER_TEMP/review/checks.json")
+          commit="$COMMIT"
           [[ $commit =~ ^[0-9a-f]{40}$ ]] || commit=unknown
           # the model's raw result, to see why one was rejected
           cp "$RUNNER_TEMP/agent/review.json" "$out/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/agent/validation.txt" "$out/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/copilot-review.log" "$out/" 2>/dev/null || true
           if [ "$OUTCOME" = success ]; then
-            node "$RUNNER_TEMP/agent/.github/skills/mod-review/scripts/report.mjs" render "$RUNNER_TEMP/agent/review.json" > "$out/ai.md"
+            node "$RUNNER_TEMP/trusted/report.mjs" render "$RUNNER_TEMP/agent/review.json" > "$out/ai.md"
             jq -r .verdict "$RUNNER_TEMP/agent/review.json" > "$out/verdict"
             printf '\n_Requested by `%s`. Reviewed the release built from commit `%s`. [Workflow run](%s)._\n' "$REQUESTER" "$commit" "$RUN_URL" >> "$out/ai.md"
             # from the checks job, not from checks.json, which the agent can write
             printf '\nTo attest these archives after reading the code: `/attest %s`\n' "$DIGESTS" >> "$out/ai.md"
           else
+            reason="The AI review failed before producing a valid result."
+            if [ -f "$RUNNER_TEMP/ai-status" ]; then
+              case "$(cat "$RUNNER_TEMP/ai-status")" in
+                quota) reason="The Copilot account's monthly quota is exhausted. Restore quota or update COPILOT_GITHUB_TOKEN, then request another review." ;;
+                invalid) reason="The AI review produced an invalid result, even after a correction attempt." ;;
+                agent) reason="The Copilot CLI failed before producing a valid result." ;;
+              esac
+            fi
             printf '%s\n' '<!-- mod-review:ai -->' '## AI-assisted review (advisory)' '' \
-              "The AI review failed or produced an invalid result: see the [workflow run]($RUN_URL)." > "$out/ai.md"
+              "$reason See the [workflow run]($RUN_URL) and its ai-comment artifact." > "$out/ai.md"
             echo failed > "$out/verdict"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -349,6 +361,9 @@ jobs:
           name: ai-comment
           path: ${{ runner.temp }}/ai-comment
           retention-days: 7
+      - name: Mark failed review
+        if: always() && steps.agent.outcome != 'success'
+        run: exit 1
 
   report:
     needs: [authorize, checks, ai]
@@ -362,6 +377,9 @@ jobs:
       NUMBER: ${{ needs.checks.outputs.number }}
       OK: ${{ needs.checks.outputs.ok }}
       AI_RESULT: ${{ needs.ai.result }}
+      AI_REQUESTED: ${{ needs.authorize.outputs.ai }}
+      SOURCE: ${{ needs.checks.outputs.source }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       # a new check of a release that may have changed makes an earlier AI verdict stale
       RECHECK: ${{ github.event.action == 'edited' || github.event_name == 'issue_comment' }}
     steps:
@@ -394,11 +412,25 @@ jobs:
 
           if [ "$AI_RESULT" = success ] || [ "$AI_RESULT" = failure ]; then
             ai_labels
-            [ -s ai-comment/ai.md ] && upsert '<!-- mod-review:ai -->' ai-comment/ai.md
+            if [ ! -s ai-comment/ai.md ]; then
+              mkdir -p ai-comment
+              printf '%s\n' '<!-- mod-review:ai -->' '## AI-assisted review (advisory)' '' \
+                "The AI review could not start or report its result. See the [workflow run]($RUN_URL)." > ai-comment/ai.md
+            fi
+            upsert '<!-- mod-review:ai -->' ai-comment/ai.md
             case "$(cat ai-comment/verdict 2>/dev/null)" in
               approve) label review:ai-approve ;;
               needs-changes) label review:ai-changes ;;
               reject) label review:ai-reject ;;
             esac
+          elif [ "$AI_REQUESTED" = true ] && { [ "$OK" != true ] || [ "$SOURCE" != true ]; }; then
+            ai_labels
+            mkdir -p ai-comment
+            reason="The source at the built commit was unavailable; no AI review ran."
+            if [ "$OK" != true ]; then reason="The release checks failed; no AI review ran."; fi
+            printf '%s\n' '<!-- mod-review:ai -->' '## AI-assisted review (advisory)' '' \
+              "$reason See the [workflow run]($RUN_URL)." > ai-comment/ai.md
+            upsert '<!-- mod-review:ai -->' ai-comment/ai.md
+            exit 1
           elif [ "$RECHECK" = true ]; then ai_labels
           fi

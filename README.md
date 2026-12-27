@@ -62,6 +62,11 @@ source at the commit the provenance names. `report` validates and escapes the re
 one checks comment and one AI comment and sets the labels. Run it by hand with
 `gh workflow run mod-review.yml -f issue=<number> -f ai=false`.
 
+An invalid AI report gets one correction attempt; it is never published unless it validates.
+Failed reviews have no AI verdict label. Check the workflow's `ai-comment` artifact for diagnostics.
+If the Copilot account's monthly quota is exhausted, restore quota or update `COPILOT_GITHUB_TOKEN`
+before requesting another review.
+
 **mod-attest.yml** checks the release again and signs only if its archives have exactly the SHA-256
 digests named in the command, so neither an edited release link nor a replaced asset is attested
 unseen. It signs as the workflow through Sigstore (`id-token: write`); the certificate names this

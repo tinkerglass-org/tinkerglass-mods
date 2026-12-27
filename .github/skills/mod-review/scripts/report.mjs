@@ -3,7 +3,8 @@
 // checked against a fixed schema, shortened and escaped before it reaches an issue comment.
 //   report.mjs validate <review.json>
 //   report.mjs render <review.json>       Markdown to stdout
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const VERDICTS = ["approve", "needs-changes", "reject"];
 const SEVERITIES = ["blocker", "major", "minor", "info"];
@@ -65,7 +66,7 @@ export function render(review) {
   return lines.join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [command, file] = process.argv.slice(2);
   let review;
   try { review = JSON.parse(readFileSync(file, "utf8")); }
