@@ -28,6 +28,7 @@ fs.appendFileSync(process.env.RUNNER_TEMP + "/calls", JSON.stringify(args) + "\\
 if (process.env.MODE === "quota") { console.error("You have exceeded your monthly quota"); process.exit(1); }
 if (process.env.MODE === "agent") process.exit(1);
 if (process.env.MODE === "tamper") fs.writeFileSync(".github/skills/mod-review/scripts/report.mjs", "process.exit(0)");
+if (process.env.MODE === "missing" && !retry) process.exit(0);
 const invalid = process.env.MODE === "invalid" || (["repair", "tamper"].includes(process.env.MODE) && !retry);
 fs.writeFileSync("review.json", JSON.stringify({
   verdict: "needs-changes", summary: "Review", declared: [], findings: [],
@@ -89,3 +90,9 @@ for (const mode of ["quota", "agent"]) {
     assert.equal(result.calls.length, 1);
   });
 }
+
+test("a missing report is requested again, not corrected", () => {
+  const result = run("missing");
+  assert.equal(result.calls.length, 2);
+  assert.match(result.calls[1][result.calls[1].indexOf("-p") + 1], /was not written/);
+});

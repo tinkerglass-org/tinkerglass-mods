@@ -49,7 +49,10 @@ If they disagree, `platform/` wins and the difference is itself worth a note.
    no origin is a finding). You cannot disassemble binaries; say so under `not_assessed`.
 6. Compare what the mod does with what its name, summary, README and menu say. Undisclosed behaviour
    is a finding even when harmless.
-7. Write `review.json` as described in [references/report-format.md](references/report-format.md).
+7. Large mods: as soon as you have read the manifest and the entry points, create `review.json` with
+   what you know (unread parts under `not_assessed`), then refine it with `edit`. Never end without
+   the file.
+8. Write `review.json` as described in [references/report-format.md](references/report-format.md).
 
 ## Verdict
 
