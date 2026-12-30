@@ -12,7 +12,10 @@ model="${COPILOT_MODEL:-auto}"
 # GPT and MAI models write files with apply_patch, Claude models with create and edit. The CLI drops
 # tools that are not listed without an error, so list both.
 review() {
-  copilot --model "$model" "$@" --silent --no-ask-user --no-custom-instructions --disable-builtin-mcps \
+  local effort=()
+  # auto refuses an effort level
+  [ "$model" = auto ] || [ -z "${COPILOT_EFFORT:-}" ] || effort=(--reasoning-effort "$COPILOT_EFFORT")
+  copilot --model "$model" "${effort[@]}" "$@" --silent --no-ask-user --no-custom-instructions --disable-builtin-mcps \
     --available-tools='view,grep,glob,create,edit,apply_patch,skill' \
     --allow-tool='read' --allow-tool='write' --add-dir "$REVIEW" > "$attempt" 2>&1
 }

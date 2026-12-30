@@ -42,7 +42,7 @@ fs.writeFileSync("review.json", JSON.stringify({
 `, { mode: 0o755 });
     const result = spawnSync("bash", [join(target, "run-review.sh")], {
       cwd: agent,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, REVIEW: join(dir, "review"), REPORT_VALIDATOR: join(trusted, "report.mjs"), GITHUB_RUN_ID: "123", COPILOT_HOME: join(dir, "copilot"), COPILOT_MODEL: "test-model", MODE: mode },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, REVIEW: join(dir, "review"), REPORT_VALIDATOR: join(trusted, "report.mjs"), GITHUB_RUN_ID: "123", COPILOT_HOME: join(dir, "copilot"), COPILOT_MODEL: "test-model", COPILOT_EFFORT: "high", MODE: mode },
       encoding: "utf8",
     });
     return {
@@ -64,6 +64,7 @@ test("valid review needs no correction", () => {
   assert.equal(result.status, "success");
   assert.equal(result.calls.length, 1);
   assert.ok(result.calls[0].includes("--available-tools=view,grep,glob,create,edit,apply_patch,skill"));
+  assert.deepEqual(result.calls[0].slice(0, 4), ["--model", "test-model", "--reasoning-effort", "high"]);
   assert.equal(result.model, "test-model");
 });
 
@@ -98,7 +99,7 @@ for (const mode of ["quota", "agent"]) {
   });
 }
 
-test("a model the account does not have falls back to auto", () => {
+test("a model the account does not have falls back to auto, without an effort level", () => {
   const result = run("no-model");
   assert.equal(result.exit, 0);
   assert.equal(result.status, "success");
