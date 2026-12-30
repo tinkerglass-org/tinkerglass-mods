@@ -39,6 +39,8 @@ env:
   # tinkerglass branch: provides `tg mod review` and the AI review rules
   TINKERGLASS_REF: main
   COPILOT_VERSION: 1.0.129
+  # falls back to auto when the token's account does not have this model
+  COPILOT_MODEL: ${{ vars.COPILOT_MODEL || 'claude-sonnet-5.6' }}
 jobs:
   authorize:
     if: >-
@@ -346,7 +348,8 @@ jobs:
           if [ "$OUTCOME" = success ]; then
             node "$RUNNER_TEMP/trusted/report.mjs" render "$RUNNER_TEMP/agent/review.json" > "$out/ai.md"
             jq -r .verdict "$RUNNER_TEMP/agent/review.json" > "$out/verdict"
-            printf '\n_Requested by `%s`. Reviewed the release built from commit `%s`. [Workflow run](%s)._\n' "$REQUESTER" "$commit" "$RUN_URL" >> "$out/ai.md"
+            model=$(cat "$RUNNER_TEMP/ai-model" 2>/dev/null || true)
+            printf '\n_Requested by `%s`. Reviewed the release built from commit `%s` with `%s`. [Workflow run](%s)._\n' "$REQUESTER" "$commit" "${model:-unknown model}" "$RUN_URL" >> "$out/ai.md"
             # from the checks job, not from checks.json, which the agent can write
             printf '\nTo attest these archives after reading the code: `/attest %s`\n' "$DIGESTS" >> "$out/ai.md"
           else
