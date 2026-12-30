@@ -66,6 +66,9 @@ An invalid AI report gets one correction attempt; it is never published unless i
 Failed reviews have no AI verdict label. Check the workflow's `ai-comment` artifact for diagnostics.
 If the Copilot account's monthly quota is exhausted, restore quota or update `COPILOT_GITHUB_TOKEN`
 before requesting another review.
+The review uses the model and reasoning effort in the repository variables `COPILOT_MODEL` (default
+`gpt-6.2-sol`) and `COPILOT_EFFORT` (default `high`), or Copilot's automatic choice if the token's
+account does not have the model; the AI comment names the model.
 
 **mod-attest.yml** checks the release again and signs only if its archives have exactly the SHA-256
 digests named in the command, so neither an edited release link nor a replaced asset is attested

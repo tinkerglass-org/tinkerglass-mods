@@ -27,6 +27,11 @@ const retry = args.some(a => a.startsWith("--resume="));
 fs.appendFileSync(process.env.RUNNER_TEMP + "/calls", JSON.stringify(args) + "\\n");
 if (process.env.MODE === "quota") { console.error("You have exceeded your monthly quota"); process.exit(1); }
 if (process.env.MODE === "agent") process.exit(1);
+const model = args[args.indexOf("--model") + 1];
+if (process.env.MODE === "no-model" && model !== "auto") { console.error('Execution failed: Model "' + model + '" is not available.'); process.exit(1); }
+const session = process.env.COPILOT_HOME + "/session-state/1";
+fs.mkdirSync(session, { recursive: true });
+fs.appendFileSync(session + "/events.jsonl", JSON.stringify({ type: "assistant.message", data: { model: model === "auto" ? "picked-by-auto" : model } }) + "\\n");
 if (process.env.MODE === "tamper") fs.writeFileSync(".github/skills/mod-review/scripts/report.mjs", "process.exit(0)");
 if (process.env.MODE === "missing" && !retry) process.exit(0);
 const invalid = process.env.MODE === "invalid" || (["repair", "tamper"].includes(process.env.MODE) && !retry);
@@ -37,13 +42,14 @@ fs.writeFileSync("review.json", JSON.stringify({
 `, { mode: 0o755 });
     const result = spawnSync("bash", [join(target, "run-review.sh")], {
       cwd: agent,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, REVIEW: join(dir, "review"), REPORT_VALIDATOR: join(trusted, "report.mjs"), GITHUB_RUN_ID: "123", MODE: mode },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, REVIEW: join(dir, "review"), REPORT_VALIDATOR: join(trusted, "report.mjs"), GITHUB_RUN_ID: "123", COPILOT_HOME: join(dir, "copilot"), COPILOT_MODEL: "test-model", COPILOT_EFFORT: "high", MODE: mode },
       encoding: "utf8",
     });
     return {
       exit: result.status,
       output: result.stdout + result.stderr,
       status: readFileSync(join(dir, "ai-status"), "utf8").trim(),
+      model: existsSync(join(dir, "ai-model")) ? readFileSync(join(dir, "ai-model"), "utf8").trim() : "",
       calls: readFileSync(join(dir, "calls"), "utf8").trim().split("\n").map(JSON.parse),
       validation: existsSync(join(agent, "validation.txt")) ? readFileSync(join(agent, "validation.txt"), "utf8") : "",
     };
@@ -57,7 +63,9 @@ test("valid review needs no correction", () => {
   assert.equal(result.exit, 0);
   assert.equal(result.status, "success");
   assert.equal(result.calls.length, 1);
-  assert.ok(result.calls[0].includes("--available-tools=view,grep,glob,create,edit,skill"));
+  assert.ok(result.calls[0].includes("--available-tools=view,grep,glob,create,edit,apply_patch,skill"));
+  assert.deepEqual(result.calls[0].slice(0, 4), ["--model", "test-model", "--reasoning-effort", "high"]);
+  assert.equal(result.model, "test-model");
 });
 
 test("invalid review gets one correction in the same session", () => {
@@ -90,6 +98,15 @@ for (const mode of ["quota", "agent"]) {
     assert.equal(result.calls.length, 1);
   });
 }
+
+test("a model the account does not have falls back to auto, without an effort level", () => {
+  const result = run("no-model");
+  assert.equal(result.exit, 0);
+  assert.equal(result.status, "success");
+  assert.equal(result.calls.length, 2);
+  assert.deepEqual(result.calls[1].slice(0, 4), ["--model", "auto", "--name", "mod-review-123-auto"]);
+  assert.equal(result.model, "picked-by-auto");
+});
 
 test("a missing report is requested again, not corrected", () => {
   const result = run("missing");
